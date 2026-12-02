@@ -103,7 +103,7 @@ const ROW_RULES = [
   { k: "mzzero", c: "#38761d", label: "No marketplace stock", when: "but Inventory is on", test: (r) => !!r.inventory && !Number(r.michaels_qty) },
 ];
 const ROW_COLOR_COLS = new Set(["img", "amz_img", "sku", "asin", "price", "availability", "delivery", "listed", "inventory", "category", "name", "link", "source",
-  "listing_status", "weight", "source_price", "fee", "cost", "selling", "markup_pct", "auto_price", "variation", "upc", "status", "run_at"]);
+  "listing_status", "weight", "dimensions", "source_price", "fee", "cost", "selling", "markup_pct", "auto_price", "variation", "upc", "status", "run_at"]);
 const rowRule = (row) => ROW_RULES.find((x) => x.test(row));
 function cellFlag(row, c) {                              // the sheet's single-cell rules: white on red when the marketplace disagrees, red text for Prime delivery
   if (c.k === "michaels_qty") {
