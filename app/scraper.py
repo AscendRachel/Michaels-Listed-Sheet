@@ -188,6 +188,14 @@ def agent_result(body: dict) -> dict:
                 amazon_variation = strip_code(str(body["variation"]))[:300]
             # The main Amazon image. Kept as an address without a size code; a missing or unusable one keeps the stored image.
             amazon_image = rules.amazon_image_base(body.get("image")) or p["amazon_image"]
+            # The size, converted to inches. Only a size that was found is saved: a page without one (or an old scraper PC) keeps
+            # whatever is already there, so a value someone typed is never blanked by a daily check.
+            dimensions = p["dimensions"]
+            for key in rules.DIM_PREFER:
+                found = rules.parse_dimensions(body.get(key))
+                if found:
+                    dimensions = found
+                    break
             rec.update({"title": title, "title_ok": title_ok, "title_score": score, "title_conflict": conflict,
                         "amazon_variation": amazon_variation})
             status = rules.compute_status(rec, tf, float(db.get_settings(c).get("title_threshold") or 50))
@@ -197,10 +205,10 @@ def agent_result(body: dict) -> dict:
                 prev, ack = p["price_num"], 0              # the price moved since the last check: raise an alert
             c.execute("""UPDATE products SET price=?, availability=?, delivery=?, run_at=?, title=?, status=?,
                 last_result=?, checked_by=?, title_score=?, title_note=?, title_conflict=?, title_ok=?, price_num=?,
-                prev_price_num=?, price_alert_ack=?, amazon_variation=?, amazon_image=? WHERE sku=?""",
+                prev_price_num=?, price_alert_ack=?, amazon_variation=?, amazon_image=?, dimensions=? WHERE sku=?""",
                       (rec["price"], rec["availability"], rec["delivery"], rec["run_at"], title, status, result,
                        agent_name, score, note, conflict, title_ok, price_num if price_num is not None else p["price_num"],
-                       prev, ack, amazon_variation, amazon_image, sku))
+                       prev, ack, amazon_variation, amazon_image, dimensions, sku))
             c.execute("""INSERT INTO history(sku, run_id, price, availability, delivery, run_at, status, result, agent, at, title)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (sku, run_id, rec["price"], rec["availability"], rec["delivery"],
                                                    rec["run_at"], status, result, agent_name, now_str(), new_title))

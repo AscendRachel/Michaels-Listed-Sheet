@@ -50,6 +50,7 @@ const COLS = [
   { k: "source", l: "SOURCE", w: 90, t: "text" },
   { k: "listing_status", l: "LISTING STATUS", w: 120, t: "text", list: "listing_statuses" },
   { k: "weight", l: "WEIGHT", w: 80, t: "num" },
+  { k: "dimensions", l: "DIMENSIONS (IN)", w: 190, t: "text", tip: "Length × width × height in inches, read from the Amazon page by the scraper (empty when Amazon shows none). You can also type one." },
   { k: "source_price", l: "SOURCE PRICE", w: 110, t: "money" },
   { k: "fee", l: "3PL FEE", w: 84, t: "money", calc: 1 },
   { k: "cost", l: "SOURCE PRICE + 3PL FEE", w: 150, t: "money", calc: 1 },
@@ -75,14 +76,14 @@ const COLS = [
 ];
 const SORTABLE = new Set(["sku", "asin", "name", "status", "source_price", "fee", "cost", "selling", "auto_price", "michaels_price",
   "michaels_qty", "michaels_sku_number", "weight", "sold_total", "sold_2025", "sold_2026", "run_at", "category", "listing_status",
-  "manual_status", "listed", "inventory", "remarks", "variation", "upc", "source", "title", "title_check", "checked_by", "amazon_variation"]);
+  "manual_status", "listed", "inventory", "remarks", "variation", "upc", "source", "title", "title_check", "checked_by", "amazon_variation", "dimensions"]);
 const NO_FILTER = new Set(["title_check", "markup_pct", "sold_2025", "sold_2026"]);
 const NO_DROPDOWN = new Set(["sku", "name", "link", "title", "title_check"]);       // identity and read-only text columns can't be dropdowns
 const PRESETS = {
   "All columns": null,
-  "Daily work": ["img", "amz_img", "sku", "price", "availability", "delivery", "listed", "inventory", "category", "name", "variation", "amazon_variation", "listing_status", "weight", "source_price", "auto_price", "status", "run_at", "checked_by", "manual_status", "remarks", "michaels_sku_number", "michaels_price", "michaels_qty"],
+  "Daily work": ["img", "amz_img", "sku", "price", "availability", "delivery", "listed", "inventory", "category", "name", "variation", "amazon_variation", "listing_status", "weight", "dimensions", "source_price", "auto_price", "status", "run_at", "checked_by", "manual_status", "remarks", "michaels_sku_number", "michaels_price", "michaels_qty"],
   "Variation check": ["img", "amz_img", "sku", "name", "variation", "amazon_variation", "status", "run_at", "checked_by", "listing_status"],
-  "Pricing": ["img", "amz_img", "sku", "name", "weight", "source_price", "fee", "cost", "selling", "markup_pct", "auto_price", "michaels_price"],
+  "Pricing": ["img", "amz_img", "sku", "name", "weight", "dimensions", "source_price", "fee", "cost", "selling", "markup_pct", "auto_price", "michaels_price"],
   "Michaels": ["img", "amz_img", "sku", "name", "listed", "inventory", "auto_price", "michaels_sku_number", "michaels_price", "michaels_qty", "sold_total"],
 };
 
@@ -185,7 +186,7 @@ const rawValue = (row, c) => (row._draft && c.k === "sku" ? row._sku || "" : row
 
 // ---- value picker (the checklist under a column's filter button)
 const PICK_KEYS = new Set(["sku", "asin", "name", "category", "link", "source", "listing_status", "variation", "upc", "manual_status",
-  "remarks", "michaels_sku_number", "price", "availability", "delivery", "title", "checked_by", "amazon_variation"]);
+  "remarks", "michaels_sku_number", "price", "availability", "delivery", "title", "checked_by", "amazon_variation", "dimensions"]);
 const pickable = (c) => PICK_KEYS.has(c.k) || (c.custom && c.ctype !== "number");
 // A picker filter is stored as `in:[ticked values]` or, when most values stay ticked, as the shorter `notin:[unticked values]`.
 const pickedOf = (v) => {

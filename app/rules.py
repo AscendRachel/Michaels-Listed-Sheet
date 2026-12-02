@@ -148,6 +148,42 @@ def _get(p, key):
         return None
 
 
+_DIM_NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+"
+_DIM_WORD_UNIT = (r"(?:inches|inch|in\.?|centimeters?|centimetres?|cm|millimeters?|millimetres?|mm|"
+                  r"meters?|metres?|m|feet|foot|ft\.?)(?![a-z])")             # a word unit must end there: "12 mmx" is not mm
+_DIM_MARK_UNIT = r"(?:\"|″|”|''|')"                                              # 12"L x 8"W: a mark may be followed by a label
+_DIM_TOKEN = re.compile(rf"({_DIM_NUM})\s*({_DIM_WORD_UNIT}|{_DIM_MARK_UNIT})?", re.I)
+_TO_INCHES = {"in": 1.0, "inch": 1.0, "inches": 1.0, '"': 1.0, "″": 1.0, "”": 1.0, "''": 1.0,
+              "cm": 1 / 2.54, "centimeter": 1 / 2.54, "centimeters": 1 / 2.54, "centimetre": 1 / 2.54, "centimetres": 1 / 2.54,
+              "mm": 1 / 25.4, "millimeter": 1 / 25.4, "millimeters": 1 / 25.4, "millimetre": 1 / 25.4, "millimetres": 1 / 25.4,
+              "m": 39.3701, "meter": 39.3701, "meters": 39.3701, "metre": 39.3701, "metres": 39.3701,
+              "ft": 12.0, "feet": 12.0, "foot": 12.0, "'": 12.0}
+# Which size the Dimensions column shows when Amazon lists more than one. The scraper sends each under its own key.
+DIM_PREFER = ("dim_product", "dim_package")
+
+
+def parse_dimensions(text: str | None) -> str:
+    """Amazon's size line as inches in one format: '12 x 8 x 3 inches' -> '12 × 8 × 3 in', '40 x 30 x 1.2 cm' -> '15.75 × 11.81 × 0.47 in'.
+    Anything after a ';' (Amazon often adds the weight there) is ignored. '' when there is no number at all; a line with
+    numbers but no unit it can convert is kept as Amazon wrote it, so nothing is lost."""
+    s = re.sub(r"[‎‏‪-‮]", "", str(text or "")).strip()
+    s = re.sub(r"\s+", " ", s.split(";")[0]).strip()
+    if not s or len(s) > 160:
+        return ""
+    found = [(m.group(1), (m.group(2) or "").lower().rstrip(".")) for m in _DIM_TOKEN.finditer(s)]
+    if not found:
+        return ""
+    units, nxt = [], ""
+    for _, u in reversed(found):                      # "12 x 8 x 3 inches": the unit written last belongs to every number before it
+        nxt = u or nxt
+        units.append(nxt)
+    units.reverse()
+    if not all(u in _TO_INCHES for u in units):
+        return s[:120]
+    vals = [float(n.replace(",", "")) * _TO_INCHES[u] for (n, _), u in zip(found, units)]
+    return " × ".join(f"{v:.2f}".rstrip("0").rstrip(".") for v in vals) + " in"
+
+
 def title_problem(p, title_threshold: float = 50) -> str:
     """'changed' when the Amazon title shows a different item, 'mismatch' when too few of the catalog words are in it,
     '' when it is fine or someone already accepted it. p needs title, title_ok, title_conflict, title_score."""

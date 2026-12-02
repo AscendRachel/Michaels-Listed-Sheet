@@ -275,6 +275,51 @@ async def read_variation(page):
         return None
 
 
+# The size lines of the "Product information" / "Technical details" tables. The text is sent as Amazon wrote it: the server
+# converts it to inches and decides which line to use, so that can change without touching the scraper PCs.
+DIMENSIONS_JS = r"""() => {
+  const clean = (s) => (s || '').replace(/[‎‏]/g, '').replace(/\s+/g, ' ').trim();
+  const rows = [];
+  document.querySelectorAll('[id^="productDetails_"] tr, #prodDetails tr, table.prodDetTable tr, #technicalSpecifications_section_1 tr').forEach((tr) => {
+    const th = tr.querySelector('th'), td = tr.querySelector('td');
+    if (th && td) rows.push([clean(th.innerText), clean(td.innerText)]);
+  });
+  document.querySelectorAll('#detailBullets_feature_div li, #detailBulletsWrapper_feature_div li, #detail-bullets li').forEach((li) => {
+    const t = clean(li.innerText), i = t.indexOf(':');
+    if (i > 0) rows.push([t.slice(0, i).trim(), t.slice(i + 1).trim()]);
+  });
+  document.querySelectorAll('#productOverview_feature_div tr').forEach((tr) => {
+    const c = tr.querySelectorAll('td');
+    if (c.length >= 2) rows.push([clean(c[0].innerText), clean(c[1].innerText)]);
+  });
+  const find = (re) => { const r = rows.find(([k, v]) => re.test(k.toLowerCase()) && /\d/.test(v)); return r ? r[1] : ''; };
+  const hasDetails = !!document.querySelector('[id^="productDetails_"], #prodDetails, #detailBullets_feature_div, #detailBulletsWrapper_feature_div, #detail-bullets, #productOverview_feature_div, #technicalSpecifications_section_1');
+  return {
+    dim_product: find(/^(product|item) dimensions|^dimensions/),
+    dim_package: find(/^(item )?package dimensions/),
+    hasDetails,
+  };
+}"""
+
+
+async def read_dimensions(page):
+    """{'dim_product': ..., 'dim_package': ...} with the sizes that were found, {} when the page has none, None when the
+    details part of the page could not be read (so the server keeps what it has)."""
+    try:
+        for _ in range(3):                      # the details tables are lower on the page and can appear a moment later
+            r = await page.evaluate(DIMENSIONS_JS)
+            found = {k: r[k] for k in ("dim_product", "dim_package") if r.get(k)}
+            if found:
+                return found
+            if not r["hasDetails"]:
+                await asyncio.sleep(0.5)
+                continue
+            return {}
+        return None
+    except Exception:
+        return None
+
+
 # The part of the page that holds the price, stock line and delivery date. On a slow connection the title shows up first
 # and this block a few seconds later, so a read taken too early finds it empty.
 BUYBOX_SELECTOR = ("#availability, #outOfStock, #outOfStockBuyBox_feature_div, #desktop_buybox, #buybox, #add-to-cart-button, "
@@ -309,7 +354,8 @@ async def extract(page):
             "availability": availability or "Availability not found",
             "delivery": delivery or "Delivery not found",
             "variation": await read_variation(page),
-            "image": await read_image(page)}
+            "image": await read_image(page),
+            "dimensions": await read_dimensions(page)}
 
 
 MAX_BROWSER_RESTARTS = 5
@@ -673,6 +719,8 @@ class Engine:
             res["variation"] = out["variation"]
         if out.get("image"):
             res["image"] = out["image"]
+        if out.get("dimensions"):                    # only sizes that were found are sent
+            res.update(out["dimensions"])
         return res
 
     async def read_again(self, page, item, n, first, doubt, timeout):

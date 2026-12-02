@@ -24,8 +24,9 @@ EDITABLE = {"name": str, "category": str, "variation": str, "upc": str, "source_
             "link": str, "source": str, "title_ok": str, "michaels_sku_number": str,
             # filled by the scraper or an import, but a person can correct them in the sheet
             "asin": str, "price": str, "availability": str, "delivery": str, "run_at": str, "title": str, "checked_by": str, "amazon_variation": str, "amazon_image": str,
+            "dimensions": str,
             "michaels_price": float, "michaels_qty": float, "sold_2025": float, "sold_2026": float}
-FIELD_LABELS = {"amazon_image": "Amazon image", "amazon_variation": "Amazon variation", "checked_by": "Scraped by", "michaels_sku_number": "Michaels SKU number", "asin": "ASIN", "price": "Amazon price",
+FIELD_LABELS = {"dimensions": "Dimensions", "amazon_image": "Amazon image", "amazon_variation": "Amazon variation", "checked_by": "Scraped by", "michaels_sku_number": "Michaels SKU number", "asin": "ASIN", "price": "Amazon price",
                 "availability": "Availability", "delivery": "Estimated delivery", "run_at": "Last check",
                 "michaels_price": "Michaels price", "michaels_qty": "Michaels quantity",
                 "sold_2025": "Sold 2025", "sold_2026": "Sold 2026", "name": "Name", "category": "Category", "variation": "Variation", "upc": "UPC",
@@ -38,7 +39,7 @@ LIST_COLS = ("sku, asin, link, name, category, variation, upc, source, source_pr
              "listing_status, manual_status, remarks, price, availability, delivery, run_at, status, last_result, "
              "checked_by, michaels_price, michaels_qty, sold_2025, sold_2026, updated_at, updated_by, created_in_app, "
              "title, title_score, title_note, title_ok, michaels_sku_number, michaels_updated_at, fee, auto_price, "
-             "price_num, prev_price_num, price_alert_ack, ovr, extra, images, title_conflict, amazon_variation, amazon_image")
+             "price_num, prev_price_num, price_alert_ack, ovr, extra, images, title_conflict, amazon_variation, amazon_image, dimensions")
 
 # ------------------------------------------------------------------ queues
 # key -> (label, group, SQL condition). Bind names: :tt title threshold, :mz Michaels imported.
@@ -102,7 +103,7 @@ SORTS = {
     "category": "LOWER(category)", "listing_status": "listing_status", "manual_status": "manual_status",
     "sold_2025": "sold_2025", "sold_2026": "sold_2026", "michaels_qty": "michaels_qty", "asin": "asin",
     "remarks": "LOWER(remarks)", "variation": "LOWER(variation)", "upc": "upc", "source": "source",
-    "title": "LOWER(title)", "title_check": "title_score", "checked_by": "LOWER(checked_by)", "amazon_variation": "LOWER(amazon_variation)",
+    "title": "LOWER(title)", "title_check": "title_score", "checked_by": "LOWER(checked_by)", "amazon_variation": "LOWER(amazon_variation)", "dimensions": "LOWER(dimensions)",
 }
 
 # Column filters (?cf_<key>=...), like the filter row of a Google Sheets filter view.
@@ -110,7 +111,7 @@ CF_TEXT = {"sku": "sku", "asin": "asin", "name": "name", "category": "category",
            "listing_status": "listing_status", "variation": "variation", "upc": "upc", "manual_status": "manual_status",
            "remarks": "remarks", "michaels_sku_number": "michaels_sku_number", "price": "price",
            "availability": "availability", "delivery": "delivery", "status": "COALESCE(status,'Not checked')",
-           "title": "title", "checked_by": "checked_by", "amazon_variation": "amazon_variation"}
+           "title": "title", "checked_by": "checked_by", "amazon_variation": "amazon_variation", "dimensions": "dimensions"}
 CF_BOOL = {"listed": "COALESCE(listed,0)", "inventory": "COALESCE(inventory,0)",
            "img": "CASE WHEN COALESCE(images,'') NOT IN ('', '[]') THEN 1 ELSE 0 END",
            "amz_img": "CASE WHEN COALESCE(amazon_image,'')<>'' THEN 1 ELSE 0 END"}
@@ -1042,7 +1043,7 @@ def _csv_bytes(header: list[str], rows) -> bytes:
 
 def export_view(q: dict) -> bytes:
     where, binds = _where(q)
-    cols = ["sku", "asin", "name", "category", "status", "listing_status", "source_price", "weight", "fee",
+    cols = ["sku", "asin", "name", "category", "status", "listing_status", "source_price", "weight", "dimensions", "fee",
             "auto_price", "michaels_sku_number", "michaels_price", "michaels_qty", "inventory", "price", "availability", "delivery", "run_at",
             "title_score", "remarks", "link"]
     rows = conn().execute(f"SELECT {', '.join(cols)} FROM products WHERE {where} ORDER BY row_order", binds)

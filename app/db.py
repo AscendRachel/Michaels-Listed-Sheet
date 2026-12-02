@@ -146,6 +146,7 @@ PRODUCT_COLUMNS = [
     ("images", "TEXT"),            # JSON list of marketplace image URLs, refreshed by every Michaels import
     ("amazon_image", "TEXT"),                 # the main Amazon product image (size-free address), read by the scraper
     ("amazon_variation", "TEXT"),             # the variation Amazon showed as selected at the last check (scraped)
+    ("dimensions", "TEXT"),                   # the product's size in inches ("15.7 × 11.8 × 0.05 in"), read by the scraper
     ("title_conflict", "INTEGER DEFAULT 0"),   # 1 = the Amazon title states a pack count / size that disagrees with the catalog
 ]
 INDEXES = [
