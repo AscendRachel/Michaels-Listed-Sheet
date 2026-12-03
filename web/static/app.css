@@ -189,6 +189,8 @@ main:has(.sheetpage) { max-width: none; padding-top: 14px; padding-bottom: 20px;
 .hc .rz { position: absolute; right: -3px; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 2; }
 .hc .rz:hover { background: var(--brand); opacity: .4; }
 .gbody { position: relative; }
+.addrows { position: sticky; left: 0; display: inline-flex; align-items: center; gap: 8px; padding: 12px 14px 16px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.addrows input { width: 84px; }
 .gr { position: absolute; left: 0; display: flex; height: 30px; }
 .gc { flex: none; box-sizing: border-box; height: 30px; padding: 0 8px; line-height: 29px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); user-select: none; }
 .gc.r { text-align: right; font-variant-numeric: tabular-nums; }

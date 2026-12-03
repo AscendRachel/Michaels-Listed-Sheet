@@ -473,7 +473,9 @@ function skeleton() {
     <div class="toolbar draftbar workbar hidden" id="workbar"></div>
     <div class="fbar mono" id="fbar">&nbsp;</div>
     <div class="scroller" id="scroller" tabindex="0" aria-label="Product sheet">
-      <div class="inner" id="inner"><div class="ghead" id="ghead"></div><div class="gbody" id="gbody"></div></div>
+      <div class="inner" id="inner"><div class="ghead" id="ghead"></div><div class="gbody" id="gbody"></div>
+        <div class="addrows" id="addRows">Add <input type="number" id="addRowsN" min="1" max="${MAX_NEW_ROWS}" step="1" value="${esc(store.get("gt_addrows_n", "10"))}" aria-label="How many rows to add"> more rows at bottom
+          <button class="btn small" id="addRowsBtn" type="button">Add</button></div></div>
     </div>
     <div class="statusbar"><span id="stLeft"></span><span id="stRight"></span></div>
     ${["categories", "listing_statuses", "manual_statuses"].map((n) => `<datalist id="dl_${n}">${(m[n] || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`).join("")}
@@ -801,6 +803,23 @@ function ensureBlankDraft() {
 function growTo(r) {                                     // make sure row r exists, adding blank new rows at the bottom
   while (S.ids.length <= r && S.drafts.length < MAX_NEW_ROWS) S.ids.push(newDraft().sku);
   el.body.style.height = S.ids.length * RH + "px";
+}
+function addBlankRows(value) {                          // "Add [10] more rows at bottom", as in Google Sheets
+  const n = Math.floor(Number(value));
+  if (!(n >= 1)) return toast("Type how many rows to add (1 or more).", "bad");
+  const room = MAX_NEW_ROWS - S.drafts.length;
+  if (room <= 0) return toast(`There are already ${fmt(MAX_NEW_ROWS)} new rows. Save or discard them first.`, "bad");
+  const add = Math.min(n, room);
+  store.set("gt_addrows_n", String(n));
+  const start = S.drafts.find(draftBlank);                // typing starts in the first empty new row (there is always one)
+  for (let i = 0; i < add; i++) S.ids.push(newDraft().sku);
+  el.body.style.height = S.ids.length * RH + "px";
+  const i = S.ids.indexOf((start || S.drafts[S.drafts.length - add]).sku);
+  el.scroller.scrollTop = Math.max(0, (i - 2) * RH);
+  setSel(i, Math.max(0, visCols().findIndex((c) => c.k === "sku")));
+  el.scroller.focus();
+  statusLine();
+  toast(add < n ? `Added ${fmt(add)} rows: there can be up to ${fmt(MAX_NEW_ROWS)} new rows at once.` : `Added ${fmt(add)} blank row${add === 1 ? "" : "s"} at the bottom.`);
 }
 function persistDrafts() {
   const keep = S.drafts.filter((d) => !draftBlank(d)).map(({ sku, ...rest }) => rest);
@@ -1639,6 +1658,9 @@ function wire() {
     });
   }
   el.inner.addEventListener("mousedown", (e) => { if (e.target.closest(".fillh")) startFill(e); });
+  $("#addRowsN").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); addBlankRows(e.target.value); }
+  });
   el.body.addEventListener("contextmenu", (e) => {                    // right-click a cell: Show edit history; a row number: delete the row(s)
     const rn = e.target.closest(".gc.rn");
     if (!rn) {
@@ -1791,6 +1813,7 @@ function wire() {
     if (t.closest("#redo")) return undo(true);
     if (t.closest("#refresh")) return loadView(false);
     if (t.closest("#newRows")) return goToNewRows();
+    if (t.closest("#addRowsBtn")) return addBlankRows($("#addRowsN").value);
     if (t.closest("#clearFilters")) return clearAllFilters();
     if (t.closest("#startWork")) return startWork();
     const wk = t.closest("[data-work]");
