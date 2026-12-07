@@ -5,11 +5,13 @@ export async function mount(el, params, ctx) {
   const admin = ctx.isAdmin();
   let timer;
   let editing = false;     // don't redraw while someone is typing in settings
+  let agentsOpen = false;  // the "not seen for over a day" list stays open across the automatic refresh
 
   const draw = async () => {
     if (!el.isConnected || !$("#scraperRoot")) return clearInterval(timer);
     if (editing) return;
     const d = await api("/api/scraper");
+    agentsOpen = !!$("#oldAgents")?.open;
     $("#live").innerHTML = live(d);
     if (!$("#settings").dataset.ready) { $("#settings").innerHTML = settings(d); $("#settings").dataset.ready = "1"; }
     $("#importInfo").innerHTML = importInfo(d);
@@ -27,8 +29,15 @@ export async function mount(el, params, ctx) {
       <div class="stat"><div class="v">${fmt(r.failed)}</div><div class="l">failed</div></div><div class="stat"><div class="v">${fmt(r.rate_per_hour)}/h</div><div class="l">current speed</div></div>
       <div class="stat"><div class="v">${r.eta_hours != null ? r.eta_hours + " h" : "—"}</div><div class="l">time left</div></div></div>
       <p class="muted">Started ${esc(ago(r.started_at))} by ${esc(r.started_by || "?")}${r.finished_at ? ` · finished ${esc(ago(r.finished_at))}` : ""}</p>`;
-    const agents = d.agents.length ? `<div class="tablewrap" style="margin-top:12px"><table style="min-width:640px"><thead><tr><th>Scraper PC</th><th>State</th><th class="num">Windows</th><th class="num">Done this run</th><th class="num">In hand</th><th class="num">CAPTCHAs</th><th>Seen</th></tr></thead><tbody>
-      ${d.agents.map((a) => `<tr><td>${esc(a.name)}</td><td><span class="dotstate ${esc(a.state)}"></span>${esc(a.state)}${a.message ? `<div class="muted">${esc(a.message)}</div>` : ""}</td><td class="num">${a.workers ?? "—"}</td><td class="num">${fmt(a.done_this_run)}</td><td class="num">${fmt(a.claimed_now)}</td><td class="num">${fmt(a.captchas)}</td><td>${a.online ? "now" : a.last_seen_ago + " s ago"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted" style="margin-top:12px">No scraper PCs have connected yet.</p>`;
+    const seen = (s) => s < 90 ? "now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+    const rowOf = (a) => `<tr><td>${esc(a.name)}${a.host && a.host !== a.name ? `<div class="muted">${esc(a.host)}</div>` : ""}${a.shared ? `<div class="bad-text" title="Two or more PCs are reporting with the same scraper ID, so they take turns in this one row. Copy the latest scraper_app.py to every scraper PC and restart the scraper: each PC then gets its own ID and its own row.">⚠ More than one PC is using this ID</div>` : ""}</td><td><span class="dotstate ${esc(a.state)}"></span>${esc(a.state)}${a.message ? `<div class="muted">${esc(a.message)}</div>` : ""}</td><td class="num">${a.workers ?? "—"}</td><td class="num">${fmt(a.done_this_run)}</td><td class="num">${fmt(a.claimed_now)}</td><td class="num">${fmt(a.captchas)}</td><td>${seen(a.last_seen_ago)}</td></tr>`;
+    const thead = `<thead><tr><th>Scraper PC</th><th>State</th><th class="num">Windows</th><th class="num">Done this run</th><th class="num">In hand</th><th class="num">CAPTCHAs</th><th>Seen</th></tr></thead>`;
+    const recent = d.agents.filter((a) => !a.stale), old = d.agents.filter((a) => a.stale);
+    const online = d.agents.filter((a) => a.online).length;
+    const agents = d.agents.length ? `<p class="muted" style="margin-top:12px"><b>${online}</b> scraper PC${online === 1 ? "" : "s"} running now</p>
+      ${recent.length ? `<div class="tablewrap"><table style="min-width:640px">${thead}<tbody>${recent.map(rowOf).join("")}</tbody></table></div>` : ""}
+      ${old.length ? `<details style="margin-top:8px" ${agentsOpen ? "open" : ""} id="oldAgents"><summary class="muted">${old.length} PC${old.length === 1 ? "" : "s"} not seen for over a day</summary><div class="tablewrap"><table style="min-width:640px">${thead}<tbody>${old.map(rowOf).join("")}</tbody></table></div></details>` : ""}`
+      : `<p class="muted" style="margin-top:12px">No scraper PCs have connected yet.</p>`;
     return head + agents;
   };
 

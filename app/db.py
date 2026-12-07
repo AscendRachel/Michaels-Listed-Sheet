@@ -184,6 +184,9 @@ def init() -> None:
         for col in ("issue_before", "issue_after", "changes"):
             if col not in _columns(c, "activity"):
                 c.execute(f"ALTER TABLE activity ADD COLUMN {col} TEXT")
+        for col, typ in (("host", "TEXT"), ("shared_at", "REAL")):      # the computer's own name; when two PCs last used one ID
+            if col not in _columns(c, "agents"):
+                c.execute(f"ALTER TABLE agents ADD COLUMN {col} {typ}")
         if "kind" not in _columns(c, "runs"):
             c.execute("ALTER TABLE runs ADD COLUMN kind TEXT")                 # NULL = a full run, "recheck" = only the rows someone asked to check again
         c.execute("CREATE INDEX IF NOT EXISTS ix_activity_at ON activity(at)")

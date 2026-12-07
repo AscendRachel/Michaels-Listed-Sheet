@@ -93,15 +93,25 @@ def recheck(skus: list, user: str) -> dict:
     return {"ok": True, "queued": len(ok), "skipped_no_link": skipped, "joined_open_run": joined, "run_id": run_id}
 
 
-def _touch_agent(c, agent_id, name, state, workers=None, run_id=None, message=None, done=None, captchas=None, rate=None):
-    c.execute("""INSERT INTO agents(id, name, state, workers, last_seen, run_id, done_session, captchas, rate, message)
-        VALUES(?,?,?,?,?,?,?,?,?,?)
+def _touch_agent(c, agent_id, name, state, workers=None, run_id=None, message=None, done=None, captchas=None, rate=None,
+                 host=None):
+    now = time.time()
+    # Two PCs with the same scraper ID (the scraper folder was copied with its settings file) take turns writing one row:
+    # a different computer, or PC name for older scrapers that don't send the computer's name, within a minute and a half.
+    old = c.execute("SELECT name, host, last_seen FROM agents WHERE id=?", (agent_id,)).fetchone()
+    shared = None
+    if old and now - (old["last_seen"] or 0) < OFFLINE_AFTER:
+        if (host and old["host"] and host != old["host"]) or (not host and not old["host"] and name != old["name"]):
+            shared = now
+    c.execute("""INSERT INTO agents(id, name, state, workers, last_seen, run_id, done_session, captchas, rate, message, host, shared_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, state=excluded.state,
           workers=COALESCE(excluded.workers, agents.workers), last_seen=excluded.last_seen,
           run_id=COALESCE(excluded.run_id, agents.run_id), done_session=COALESCE(excluded.done_session, agents.done_session),
           captchas=COALESCE(excluded.captchas, agents.captchas), rate=COALESCE(excluded.rate, agents.rate),
-          message=COALESCE(excluded.message, agents.message)""",
-              (agent_id, name, state, workers, time.time(), run_id, done, captchas, rate, message))
+          message=COALESCE(excluded.message, agents.message), host=COALESCE(excluded.host, agents.host),
+          shared_at=COALESCE(excluded.shared_at, agents.shared_at)""",
+              (agent_id, name, state, workers, now, run_id, done, captchas, rate, message, host, shared))
 
 
 def agent_start(body: dict) -> dict:
@@ -123,7 +133,7 @@ def agent_start(body: dict) -> dict:
                 return {"action": "confirm", "message":
                         f"The last full run finished at {last['finished_at']} ({last['total']:,} products). Start a new full run?"}
             run_id, action = _create_run(c, name), "created"
-        _touch_agent(c, agent_id, name, "running", body.get("workers"), run_id, "Started")
+        _touch_agent(c, agent_id, name, "running", body.get("workers"), run_id, "Started", host=body.get("host"))
         total = c.execute("SELECT total FROM runs WHERE id=?", (run_id,)).fetchone()["total"]
         s = db.get_settings(c)
     return {"action": action, "run_id": run_id, "total": total, "zip_code": s["zip_code"],
@@ -236,14 +246,15 @@ def agent_release(body: dict) -> dict:
             c.execute("""UPDATE tasks SET state='pending', claimed_by=NULL, lease_until=NULL
                 WHERE run_id=? AND state='claimed' AND claimed_by=?""", (run_id, agent_id))
         _touch_agent(c, agent_id, body.get("name") or "PC", body.get("state") or "stopped", message=body.get("message"),
-                     done=body.get("done"), captchas=body.get("captchas"))
+                     done=body.get("done"), captchas=body.get("captchas"), host=body.get("host"))
     return {"ok": True}
 
 
 def agent_heartbeat(body: dict) -> dict:
     with tx() as c:
         _touch_agent(c, body["agent_id"], body.get("name") or "PC", body.get("state") or "running", body.get("workers"),
-                     body.get("run_id"), body.get("message"), body.get("done"), body.get("captchas"), body.get("rate"))
+                     body.get("run_id"), body.get("message"), body.get("done"), body.get("captchas"), body.get("rate"),
+                     host=body.get("host"))
     run = open_run()
     prog = {"run_id": run["id"], "total": run["total"], **run_counts(run["id"])} if run else None
     return {"ok": True, "progress": prog}
@@ -254,6 +265,10 @@ AGENT_ROUTES = {"start": agent_start, "claim": agent_claim, "result": agent_resu
 
 
 # ------------------------------------------------------------------ dashboard
+SHARED_WARN_SECONDS = 600          # show "two PCs share this ID" for this long after it was last seen
+STALE_AFTER = 24 * 3600            # a PC not seen for a day is listed under "not seen recently"
+
+
 def dashboard() -> dict:
     c = conn()
     run = open_run()
@@ -273,18 +288,21 @@ def dashboard() -> dict:
                     "eta_hours": round(left / rate, 1) if rate and show["state"] == "open" else None}
     now = time.time()
     agents = []
-    for a in c.execute("SELECT * FROM agents ORDER BY name"):
+    for a in c.execute("SELECT * FROM agents ORDER BY name COLLATE NOCASE"):
         d = dict(a)
         d["online"] = now - (a["last_seen"] or 0) < OFFLINE_AFTER
         if not d["online"]:
             d["state"] = "offline"
         d["last_seen_ago"] = int(now - (a["last_seen"] or 0))
+        d["shared"] = bool(a["shared_at"]) and now - a["shared_at"] < SHARED_WARN_SECONDS
+        d["stale"] = not d["online"] and d["last_seen_ago"] > STALE_AFTER
         if run:
             d["claimed_now"] = c.execute("SELECT COUNT(*) FROM tasks WHERE run_id=? AND claimed_by=? AND state='claimed'",
                                          (run["id"], a["id"])).fetchone()[0]
             d["done_this_run"] = c.execute("SELECT COUNT(*) FROM tasks WHERE run_id=? AND claimed_by=? AND state='done'",
                                            (run["id"], a["id"])).fetchone()[0]
         agents.append(d)
+    agents.sort(key=lambda d: (not d["online"], d["stale"], (d["name"] or "").lower()))     # the PCs running now come first
     totals = c.execute("""SELECT COUNT(*) total, SUM(CASE WHEN link LIKE '%amazon.%' THEN 1 ELSE 0 END) scrapable,
         SUM(CASE WHEN COALESCE(link,'')='' THEN 1 ELSE 0 END) no_link FROM products WHERE active=1""").fetchone()
     imp = c.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 1").fetchone()

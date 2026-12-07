@@ -63,6 +63,11 @@ DELIVERY_SECONDARY = "#mir-layout-DELIVERY_BLOCK-slot-SECONDARY_DELIVERY_MESSAGE
 DELIVERY_FALLBACKS = ["#mir-layout-DELIVERY_BLOCK", "#deliveryBlockMessage", "#delivery-block-ags-dcp-container_0"]
 
 
+def this_machine() -> str:
+    """Identifies this computer (its name and network card), so a settings file copied from another PC is noticed."""
+    return f"{socket.gethostname()}|{uuid.getnode():012x}"
+
+
 def load_settings():
     s = dict(DEFAULTS)
     if SETTINGS_FILE.exists():
@@ -70,8 +75,14 @@ def load_settings():
             s.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
         except Exception:
             pass
-    if not s.get("agent_id"):
+    here = this_machine()
+    if not s.get("agent_id") or s.get("agent_machine") != here:
+        # A new PC, or the scraper folder was copied from another PC together with its settings: this PC gets its own
+        # scraper ID, otherwise both PCs would report as one and share a single row on the Scraper page.
+        if s.get("agent_machine") and s["agent_machine"].split("|")[0] != socket.gethostname():
+            s["pc_name"] = socket.gethostname()          # the copied name belonged to the other PC
         s["agent_id"] = "pc-" + uuid.uuid4().hex[:12]
+        s["agent_machine"] = here
         save_settings(s)
     return s
 
@@ -431,7 +442,7 @@ class Engine:
         return await asyncio.to_thread(http_post, self.s["server"], path, body, timeout, self.s.get("scraper_key", ""))
 
     def base(self):
-        return {"agent_id": self.s["agent_id"], "name": self.s["pc_name"]}
+        return {"agent_id": self.s["agent_id"], "name": self.s["pc_name"], "host": socket.gethostname()}
 
     # -- thread entry --
     def _thread_main(self, confirm_new):
