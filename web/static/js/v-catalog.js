@@ -115,6 +115,7 @@ function cellFlag(row, c) {                              // the sheet's single-c
     return !!row.inventory && m !== null && m !== undefined && m !== "" && (a === null || a === undefined || Math.abs(m - a) >= 0.005) ? "cfr" : "";
   }
   if (c.k === "inventory") return Number(row.sold_total) >= 1 ? "cfs" : "";        // the sheet turns the tick red once the product has sold
+  if (c.k === "link") return row.link_dup ? "cfd" : "";                              // another product links to the same Amazon item
   return c.k === "delivery" && /prime/i.test(row.delivery || "") ? "cfp" : "";
 }
 
@@ -228,6 +229,7 @@ function colorsOf(c) {                                    // the colours that ca
   if (c.k === "michaels_qty") fill.push({ k: "cell_qty", label: "Red: disagrees with Inventory", c: "#ff0000" });
   if (c.k === "michaels_price") fill.push({ k: "cell_price", label: "Red: differs from the automation price", c: "#ff0000" });
   if (c.k === "delivery") text.push({ k: "text_prime", label: "Red text: Prime delivery", c: "#ff0000" });
+  if (c.k === "link") fill.push({ k: "cell_dup", label: "Duplicate link", c: "var(--dup-bg)" });
   if (c.k === "inventory") text.push({ k: "box_sold", label: "Wine box: the product has sold", c: "#9b1c3a" });
   return { fill, text };
 }
@@ -1864,6 +1866,7 @@ function wire() {
 const CELL_FILTERS = [["cell_qty", "Red cell: marketplace inventory disagrees with Inventory", "#ff0000"],
   ["cell_price", "Red cell: marketplace price differs from the automation price", "#ff0000"],
   ["box_sold", "Wine-ringed Inventory box: the product has sold", "#9b1c3a"],
+  ["cell_dup", "Source link used by another product too (duplicate)", "var(--dup-bg)"],
   ["text_prime", "Red text: Prime delivery", "#ffffff"]];
 function drawColorBtn() {
   const b = $("#colorFilterBtn");

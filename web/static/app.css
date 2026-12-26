@@ -5,6 +5,7 @@
   --ok: #1f7a4d; --ok-bg: #e3f3ea; --violet: #6b3fb0; --violet-bg: #efe7fb; --neutral: #55605a; --neutral-bg: #eceeed;
   --radius: 10px; --shadow: 0 1px 2px rgba(20,30,25,.06), 0 4px 14px rgba(20,30,25,.05);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --dup-bg: #000000; --dup-ink: #ffffff;          /* duplicate source link: black in the light theme */
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -13,6 +14,7 @@
     --crit: #ff8b80; --crit-bg: #3a1c19; --warn: #f2c15c; --warn-bg: #36290e; --info: #7db6f2; --info-bg: #15283d;
     --ok: #5fd29b; --ok-bg: #173225; --violet: #bb9cf0; --violet-bg: #2a2040; --neutral: #aab5ae; --neutral-bg: #232b26;
     --shadow: none;
+    --dup-bg: #ffffff; --dup-ink: #000000;        /* black would vanish on the dark sheet: the same mark, reversed */
   }
 }
 :root[data-theme="dark"] {
@@ -21,6 +23,7 @@
   --crit: #ff8b80; --crit-bg: #3a1c19; --warn: #f2c15c; --warn-bg: #36290e; --info: #7db6f2; --info-bg: #15283d;
   --ok: #5fd29b; --ok-bg: #173225; --violet: #bb9cf0; --violet-bg: #2a2040; --neutral: #aab5ae; --neutral-bg: #232b26;
   --shadow: none;
+  --dup-bg: #ffffff; --dup-ink: #000000;
 }
 * { box-sizing: border-box; }
 html { color-scheme: light dark; }
@@ -229,6 +232,7 @@ main:has(.sheetpage) { max-width: none; padding-top: 14px; padding-bottom: 20px;
 .gr.rc-mzzero .gc.rcc:not(.s):not(.a) { background: #38761d; color: #fff; }
 .gr.rc-mzzero .gc.rcc.pin:not(.s):not(.a), .gr.rc-mzzero .gc.rcc .muted { color: #fff; }
 .gc.cfr:not(.s):not(.a) { background: #ff0000; color: #fff; }
+.gc.cfd:not(.s):not(.a), .gr[class*="rc-"] .gc.rcc.cfd:not(.s):not(.a) { background: var(--dup-bg); color: var(--dup-ink); font-weight: 600; }   /* duplicate source link */
 .gc.cfp, .gr[class*="rc-"] .gc.rcc.cfp:not(.s):not(.a) { color: #ff0000; }
 .gr.rc-hp .gc.rcc.cfp:not(.s):not(.a) { color: #000; }       /* red text would vanish on a red row */
 .gc.cfs .cbx { accent-color: #9b1c3a; outline: 2px solid #9b1c3a; outline-offset: 1px; border-radius: 3px; }      /* the sheet's red tick, in a softer wine that reads on every row colour */

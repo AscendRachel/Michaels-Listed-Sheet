@@ -39,7 +39,12 @@ LIST_COLS = ("sku, asin, link, name, category, variation, upc, source, source_pr
              "listing_status, manual_status, remarks, price, availability, delivery, run_at, status, last_result, "
              "checked_by, michaels_price, michaels_qty, sold_2025, sold_2026, updated_at, updated_by, created_in_app, "
              "title, title_score, title_note, title_ok, michaels_sku_number, michaels_updated_at, fee, auto_price, "
-             "price_num, prev_price_num, price_alert_ack, ovr, extra, images, title_conflict, amazon_variation, amazon_image, dimensions")
+             "price_num, prev_price_num, price_alert_ack, ovr, extra, images, title_conflict, amazon_variation, amazon_image, dimensions, "
+             "CASE WHEN {dup} THEN 1 ELSE 0 END AS link_dup")
+# Another active product has a source link to the same product (see db.link_key). Uses the index on that key.
+LINK_DUP = (f"COALESCE(products.link,'')<>'' AND EXISTS (SELECT 1 FROM products d INDEXED BY ix_products_linkkey "
+            f"WHERE {db.link_key('d.')}={db.link_key('products.')} AND d.active=1 AND d.sku<>products.sku)")
+LIST_COLS = LIST_COLS.replace("{dup}", LINK_DUP)
 
 # ------------------------------------------------------------------ queues
 # key -> (label, group, SQL condition). Bind names: :tt title threshold, :mz Michaels imported.
@@ -352,6 +357,7 @@ CELL_COLORS = {
     "box_sold": ("COALESCE(CASE WHEN COALESCE(ovr,'')<>'' THEN json_extract(ovr,'$.sold_total') END, "
                  "COALESCE(sold_2025,0)+COALESCE(sold_2026,0))>=1"),
     "text_prime": "COALESCE(delivery,'') LIKE '%prime%'",
+    "cell_dup": LINK_DUP,
 }
 
 

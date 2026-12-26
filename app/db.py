@@ -149,7 +149,17 @@ PRODUCT_COLUMNS = [
     ("dimensions", "TEXT"),                   # the product's size in inches ("15.7 × 11.8 × 0.05 in"), read by the scraper
     ("title_conflict", "INTEGER DEFAULT 0"),   # 1 = the Amazon title states a pack count / size that disagrees with the catalog
 ]
+def link_key(t: str = "") -> str:
+    """SQL for what a source link points to: the Amazon ASIN after /dp/ or /gp/product/ (so ?th=1 and other extras don't
+    matter), otherwise the link itself. Two active products with the same key are duplicates. t is a table prefix like 'd.'."""
+    l = f"{t}link"
+    return (f"(CASE WHEN instr(lower({l}),'/dp/')>0 THEN upper(substr({l},instr(lower({l}),'/dp/')+4,10)) "
+            f"WHEN instr(lower({l}),'/gp/product/')>0 THEN upper(substr({l},instr(lower({l}),'/gp/product/')+12,10)) "
+            f"ELSE lower(trim({l})) END)")
+
+
 INDEXES = [
+    f"CREATE INDEX IF NOT EXISTS ix_products_linkkey ON products({link_key()}, active)",
     "CREATE INDEX IF NOT EXISTS ix_products_status ON products(status)",
     "CREATE INDEX IF NOT EXISTS ix_products_active ON products(active, row_order)",
     "CREATE INDEX IF NOT EXISTS ix_products_asin ON products(asin)",
