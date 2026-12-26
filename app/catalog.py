@@ -816,16 +816,27 @@ def delete_products(skus: list[str], user: str) -> dict:
     if not skus:
         raise ValueError("Nothing is selected.")
     gone = []
+    at = now_str()
     with tx() as c:
-        for sku in skus:
-            p = c.execute("SELECT * FROM products WHERE sku=?", (sku,)).fetchone()
-            if not p:
+        # Only an open run still has products waiting to be checked. Asking for (run, sku) uses the table's key; asking for
+        # the sku alone read every task of every run ever made, once per product, and a delete of 1,000 rows took minutes.
+        open_runs = [r["id"] for r in c.execute("SELECT id FROM runs WHERE state='open'")]
+        for i in range(0, len(skus), 500):
+            part = skus[i:i + 500]
+            rows = c.execute(f"SELECT * FROM products WHERE sku IN ({','.join('?' * len(part))})", part).fetchall()
+            if not rows:
                 continue
-            c.execute("INSERT INTO deleted_products(sku, at, by, data) VALUES(?,?,?,?)", (sku, now_str(), user, json.dumps(dict(p))))
-            c.execute("DELETE FROM products WHERE sku=?", (sku,))
-            c.execute("DELETE FROM tasks WHERE sku=? AND state IN ('pending','claimed')", (sku,))   # the scraper stops asking for it
-            log_activity(c, user, "deleted", sku, (p["name"] or "")[:120])
-            gone.append(sku)
+            found = [p["sku"] for p in rows]
+            c.executemany("INSERT INTO deleted_products(sku, at, by, data) VALUES(?,?,?,?)",
+                          [(p["sku"], at, user, json.dumps(dict(p))) for p in rows])
+            c.executemany("DELETE FROM products WHERE sku=?", [(s,) for s in found])
+            c.executemany("DELETE FROM tasks WHERE run_id=? AND sku=? AND state IN ('pending','claimed')",   # the scraper stops asking for it
+                          [(run, s) for run in open_runs for s in found])
+            for p in rows:
+                log_activity(c, user, "deleted", p["sku"], (p["name"] or "")[:120])
+            gone.extend(found)
+    order = {s: n for n, s in enumerate(skus)}
+    gone.sort(key=order.get)
     return {"ok": True, "deleted": len(gone), "skus": gone}
 
 
