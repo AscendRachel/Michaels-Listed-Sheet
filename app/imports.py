@@ -366,7 +366,7 @@ def mz_preview(filename: str, data: bytes, mapping: dict | None = None, progress
         i = cols.get(k)
         return str(r[i]).strip() if i is not None and i < len(r) else ""
 
-    parsed, dup, blank, rounded, rounded_skus = {}, 0, 0, 0, []
+    parsed, dup, blank, rounded, rounded_skus, raw = {}, 0, 0, 0, [], {}
     for n, r in enumerate(rows, start=1):
         if n % 2000 == 0:
             note("Reading the rows", n, len(rows))
@@ -386,6 +386,7 @@ def mz_preview(filename: str, data: bytes, mapping: dict | None = None, progress
         qty = to_float(g(r, "qty"))
         parsed[key] = {"sku": sku, "sku_number": num, "price": to_float(g(r, "price")),
                        "qty": int(qty) if qty is not None else None, "images": parse_images(r, img_cols)}
+        raw[key] = r
     note("Comparing with the catalog", 0, len(parsed))
     prods = {r["sku"].lower(): r for r in conn().execute(
         "SELECT sku, name, listed, michaels_sku_number, michaels_price, michaels_qty FROM products WHERE active=1")}
@@ -408,16 +409,26 @@ def mz_preview(filename: str, data: bytes, mapping: dict | None = None, progress
     rounded_matched = [k for k in rounded_skus if k in prods]
     rounded_kept = sum(1 for k in rounded_matched if prods[k]["michaels_sku_number"])
     not_in_catalog = [parsed[k]["sku"] for k in parsed if k not in prods]
+    nic_rows = mz_not_in_catalog([parsed[k] for k in parsed if k not in prods])
     missing_listed = [p["sku"] for k, p in prods.items() if k not in parsed and p["listed"]]
-    will_clear = conn().execute("""SELECT COUNT(*) FROM products WHERE active=1 AND (michaels_price IS NOT NULL
-        OR michaels_qty IS NOT NULL OR michaels_updated_at IS NOT NULL)""").fetchone()[0] - sum(
-        1 for k in matched if prods[k]["michaels_price"] is not None or prods[k]["michaels_qty"] is not None)
+    # Products that aren't in the file: the marketplace removed them, so "clear" empties their Michaels columns,
+    # their SKU number included.
+    in_file = set(matched)
+    has_mz = conn().execute("""SELECT LOWER(sku) k, COALESCE(michaels_sku_number,'') n FROM products WHERE active=1 AND
+        (michaels_price IS NOT NULL OR michaels_qty IS NOT NULL OR michaels_updated_at IS NOT NULL
+         OR COALESCE(michaels_sku_number,'')<>'')""").fetchall()
+    will_clear = sum(1 for r in has_mz if r["k"] not in in_file)
+    sku_numbers_clear = sum(1 for r in has_mz if r["k"] not in in_file and r["n"])
+    sku_numbers_total = sum(1 for r in has_mz if r["n"])
     token = secrets.token_hex(12)
     MZ_PENDING.clear()   # only the latest preview is kept
     MZ_PENDING[token] = {"filename": filename, "rows": parsed, "at": time.time(), "matched": len(matched),
-                         "has_images": bool(img_cols)}
+                         "has_images": bool(img_cols), "not_in_catalog": nic_rows, "header": header,
+                         "sku_number_col": cols.get("sku_number"),
+                         "nic_raw": {r["sku"].lower(): raw[r["sku"].lower()] for r in nic_rows}}
     return {**base, "ok": True, "token": token, "rows": len(parsed), "matched": len(matched),
-            "will_clear": max(0, will_clear), "has_images": bool(img_cols),
+            "will_clear": will_clear, "sku_numbers_clear": sku_numbers_clear, "sku_numbers_total": sku_numbers_total,
+            "has_images": bool(img_cols),
             "image_columns": [header[i] for i in img_cols if i < len(header)],
             "with_images": sum(1 for k in matched if parsed[k]["images"]),
             "image_urls": sum(len(parsed[k]["images"]) for k in matched),
@@ -425,8 +436,95 @@ def mz_preview(filename: str, data: bytes, mapping: dict | None = None, progress
             "duplicates": dup, "blank_sku": blank, "rounded_sku_numbers": rounded,
             "rounded_kept": rounded_kept, "rounded_missing": len(rounded_matched) - rounded_kept,
             "not_in_catalog": len(not_in_catalog), "not_in_catalog_sample": not_in_catalog[:40],
+            "not_in_catalog_rows": nic_rows[:NIC_SHOWN],
             "missing_listed": len(missing_listed), "missing_listed_sample": missing_listed[:40],
             "has_sku_number": "sku_number" in cols, "changes": changes}
+
+
+NIC_SHOWN = 3000      # rows of the "not in catalog" list sent to the screen; the CSV has all of them
+
+
+def _sku_shape(s: str) -> str:
+    """A SKU with spaces, dashes, dots and case taken out, to spot the same SKU typed a little differently."""
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def mz_not_in_catalog(items: list[dict]) -> list[dict]:
+    """The download's rows whose SKU isn't a catalog product, each with what the catalog says about it:
+    deleted from the catalog, the same Michaels SKU number under another catalog SKU, or a near-identical SKU."""
+    if not items:
+        return []
+    c = conn()
+    by_num, by_shape = {}, {}
+    for r in c.execute("SELECT sku, COALESCE(michaels_sku_number,'') n FROM products WHERE active=1"):
+        if r["n"]:
+            by_num.setdefault(r["n"], r["sku"])
+        by_shape.setdefault(_sku_shape(r["sku"]), r["sku"])
+    hidden = {r["k"] for r in c.execute("SELECT LOWER(sku) k FROM products WHERE active=0")}
+    deleted = {}
+    for r in c.execute("SELECT LOWER(sku) k, at, by FROM deleted_products ORDER BY id"):
+        deleted[r["k"]] = (r["at"] or "", r["by"] or "")          # the latest delete wins
+    out = []
+    for m in items:
+        k = m["sku"].lower()
+        if m["sku_number"] and m["sku_number"] in by_num:
+            why, other = "same_number", by_num[m["sku_number"]]
+            hint = f"Its SKU number belongs to catalog SKU {other}: the SKU was probably changed on one side"
+        elif _sku_shape(m["sku"]) in by_shape:
+            why, other = "similar_sku", by_shape[_sku_shape(m["sku"])]
+            hint = f"Looks like catalog SKU {other} (spaces, dashes or dots differ)"
+        elif k in deleted:
+            why, other = "deleted", ""
+            at, by = deleted[k]
+            hint = "Deleted from the catalog" + (f" on {at[:10]}" if at else "") + (f" by {by}" if by else "")
+        elif k in hidden:
+            why, other, hint = "hidden", "", "Removed from the catalog (inactive)"
+        else:
+            why, other, hint = "unknown", "", "Never in the catalog"
+        out.append({"sku": m["sku"], "sku_number": m["sku_number"], "price": m["price"], "qty": m["qty"],
+                    "why": why, "catalog_sku": other, "hint": hint})
+    order = {"same_number": 0, "similar_sku": 1, "deleted": 2, "hidden": 3, "unknown": 4}
+    out.sort(key=lambda r: (order[r["why"]], r["sku"].lower()))
+    return out
+
+
+def nic_match(r: dict, why: str = "", q: str = "") -> bool:
+    """The list's reason filter and search box, so an export holds what the screen shows."""
+    q = (q or "").strip().lower()
+    return (not why or r["why"] == why) and (not q or q in f"{r['sku']} {r['sku_number']} {r['catalog_sku']}".lower())
+
+
+def mz_not_in_catalog_csv(token: str, why: str = "", q: str = "") -> bytes:
+    """Export the products: every column of the Michaels file for the rows that aren't in the catalog, after
+    what the catalog says about each."""
+    pending = MZ_PENDING.get(token or "")
+    if not pending:
+        raise ValueError("This preview has expired. Upload the file again.")
+    header = pending.get("header") or []
+    raw = pending.get("nic_raw") or {}
+    num_col = pending.get("sku_number_col")
+
+    def cell(v, i):
+        v = "" if v is None else str(v)
+        # long numbers (the SKU number, UPCs) stay text in Excel instead of turning into 4.3E+17
+        if v and (i == num_col or re.fullmatch(r"\d{12,}", v)):
+            return f'="{v}"'
+        return v
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["What the catalog says", "Reason", "Catalog SKU"] + [h or f"Column {i + 1}" for i, h in enumerate(header)])
+    for r in pending.get("not_in_catalog") or []:
+        if not nic_match(r, why, q):
+            continue
+        line = list(raw.get(r["sku"].lower()) or [])
+        line += [""] * (len(header) - len(line))
+        w.writerow([r["hint"], NIC_REASON[r["why"]], r["catalog_sku"]] + [cell(v, i) for i, v in enumerate(line)])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+NIC_REASON = {"same_number": "SKU changed", "similar_sku": "SKU typed differently", "deleted": "Deleted from catalog",
+              "hidden": "Inactive in catalog", "unknown": "Never in catalog"}
 
 
 def _mz_pending(token: str) -> dict:
@@ -444,7 +542,7 @@ def mz_apply(token: str, clear_missing: bool, user: str, progress=None) -> dict:
     pending = _mz_pending(token)
     rows, now = pending["rows"], now_str()
     has_images = pending.get("has_images", False)
-    updated = cleared = with_images = 0
+    updated = cleared = with_images = sku_cleared = 0
     versions.take_if_edited("Before the Michaels import", user)
     with tx() as c:
         products = c.execute("SELECT sku FROM products WHERE active=1").fetchall()
@@ -461,19 +559,26 @@ def mz_apply(token: str, clear_missing: bool, user: str, progress=None) -> dict:
                               (json.dumps(m["images"]) if m["images"] else None, p["sku"]))
                     with_images += bool(m["images"])
                 updated += 1
-            elif clear_missing:
-                cleared += c.execute("""UPDATE products SET michaels_price=NULL, michaels_qty=NULL, michaels_updated_at=NULL
-                    WHERE sku=? AND (michaels_price IS NOT NULL OR michaels_qty IS NOT NULL
-                    OR michaels_updated_at IS NOT NULL)""", (p["sku"],)).rowcount
+            elif clear_missing:            # not in the download: the marketplace removed the listing
+                old_num = c.execute("SELECT COALESCE(michaels_sku_number,'') FROM products WHERE sku=?", (p["sku"],)).fetchone()[0]
+                n = c.execute("""UPDATE products SET michaels_price=NULL, michaels_qty=NULL, michaels_updated_at=NULL,
+                    michaels_sku_number=NULL WHERE sku=? AND (michaels_price IS NOT NULL OR michaels_qty IS NOT NULL
+                    OR michaels_updated_at IS NOT NULL OR COALESCE(michaels_sku_number,'')<>'')""", (p["sku"],)).rowcount
+                cleared += n
+                if n and old_num:
+                    sku_cleared += 1
+                    log_activity(c, user, "cleared the Michaels SKU number", p["sku"], f"Not in {pending['filename']}"[:120],
+                                 changes=[{"f": "michaels_sku_number", "o": old_num, "n": ""}])
                 if has_images:
                     c.execute("UPDATE products SET images=NULL WHERE sku=?", (p["sku"],))
         summary = {"rows": len(rows), "updated": updated, "cleared": cleared, "clear_missing": clear_missing,
-                   "with_images": with_images}
+                   "with_images": with_images, "sku_numbers_cleared": sku_cleared}
         c.execute("INSERT INTO michaels_imports(at, user, filename, summary) VALUES(?,?,?,?)",
                   (now, user, pending["filename"], json.dumps(summary)))
         log_activity(c, user, "imported the Michaels download", "",
                      f"{updated:,} products updated from {pending['filename']}" +
-                     (f", {cleared:,} not in the file were cleared" if cleared else ""))
+                     (f", {cleared:,} not in the file were cleared" if cleared else "") +
+                     (f" ({sku_cleared:,} SKU numbers removed)" if sku_cleared else ""))
     MZ_PENDING.clear()
     return {"ok": True, **summary}
 

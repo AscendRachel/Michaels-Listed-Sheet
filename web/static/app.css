@@ -159,6 +159,9 @@ dialog.modal h3 { font-size: 17px; margin-bottom: 10px; }
 .progress { height: 12px; background: var(--soft); border-radius: 999px; overflow: hidden; }
 .progress > i { display: block; height: 100%; background: var(--brand); transition: width .4s; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+.statbtn { font: inherit; color: inherit; text-align: left; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.statbtn:hover:not(:disabled), .statbtn.on { border-color: var(--brand); }
+.statbtn:disabled { cursor: default; background: none; border-color: transparent; padding: 0; }
 .stat .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; } .stat .l { color: var(--muted); font-size: 12.5px; }
 .dotstate { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--neutral); }
 .dotstate.running { background: var(--ok); } .dotstate.paused, .dotstate.captcha { background: var(--warn); } .dotstate.offline { background: var(--crit); }

@@ -567,6 +567,11 @@ def michaels_apply_start(u=Depends(admin_user), b: dict = Depends(jbody)):
     return imports.mz_apply_job(b.get("token"), bool(b.get("clear_missing", True)), u["name"])
 
 
+@app.get("/api/michaels/not-in-catalog.csv")
+def michaels_not_in_catalog(token: str = "", why: str = "", q: str = "", u=Depends(admin_user)):
+    return _csv(imports.mz_not_in_catalog_csv(token, why, q), f"michaels-not-in-catalog-{datetime.now():%Y%m%d-%H%M}.csv")
+
+
 @app.get("/api/michaels/job")
 def michaels_job(u=Depends(current_user)):
     return imports.mz_job_status()
